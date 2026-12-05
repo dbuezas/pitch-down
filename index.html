@@ -44,6 +44,8 @@ button:disabled{opacity:.45;cursor:default}
 .presets button{min-height:36px;padding:0 10px;font-size:14px}
 .note{font-size:14px;color:var(--ink2);margin:8px 0 0}
 .warn{font-size:14px;color:var(--acc);font-weight:600}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;cursor:pointer}
+.chk input{width:22px;height:22px;margin:0;accent-color:var(--acc)}
 .stat{font:500 13px "IBM Plex Mono",monospace;color:var(--ink2)}
 [hidden]{display:none!important}
 details{font-size:15px;color:var(--ink2)}details p{margin:6px 0}
@@ -65,7 +67,9 @@ summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:32px}
     <button id="playBtn" disabled>▶ Reproducir</button>
     <span class="stat" id="srcStat">Sin fuente</span>
   </div>
-  <p class="warn" id="liveWarn" hidden>En vivo, usá auriculares: con el parlante se acopla.</p>
+  <label class="chk" style="margin-top:6px"><input type="checkbox" id="aec" checked><span>Cancelar acople</span></label>
+  <p class="note" style="margin-top:0">Usa el cancelador de eco del navegador: resta del micrófono lo que sale por el parlante. Puede bajar un poco la calidad del micrófono.</p>
+  <p class="warn" id="liveWarn" hidden>Sin cancelar acople, usá auriculares: con el parlante se acopla.</p>
   <p class="note" id="liveNote" hidden></p>
 </section>
 
@@ -154,7 +158,7 @@ const METHODS=[["Original","sin procesar","La señal tal cual, sin cambio de ton
   ["WSOLA","salto alineado","Empalma donde la onda coincide: debería ser el más limpio en voz."]];
 const $=id=>document.getElementById(id);
 const P={method:4,ratio:0.5,winMs:40,leakMs:40};let vol=1;
-let ctx=null,gain=null,live=null,node=null,micStream=null,src=null,srcBuf=null,playing=null,cache=new Map(),viz={h:[],lo:0,hi:40},liveViz=false;
+let ctx=null,gain=null,live=null,node=null,micStream=null,src=null,srcBuf=null,playing=null,cache=new Map(),viz={h:[],lo:0,hi:40},liveViz=false,workletReady=false;
 const CORE=$("core").textContent;
 $("meth").innerHTML=METHODS.map((m,i)=>`<button data-m="${i}" aria-pressed="${i===P.method}">${m[0]}<small>${m[1]}</small></button>`).join("");
 
@@ -173,24 +177,25 @@ function changed(){ui();if(node)node.port.postMessage(P);if(playing)restartFile(
 async function startLive(){
   ensureCtx();stopFile();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){noLive("Este navegador no da acceso al micrófono acá.");return}
-  try{micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  try{micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:$("aec").checked,noiseSuppression:false,autoGainControl:false}})}
   catch(e){noLive(`No se pudo abrir el micrófono (${e.name}: ${e.message}). `+(framed?"Esta página está dentro del visor de claude.ai, que no da micrófono: abrí el archivo HTML servido por HTTPS.":location.protocol==="http:"?"El navegador exige HTTPS para el micrófono.":"Revisá el permiso de micrófono del sitio en el navegador."));return}
   const mic=ctx.createMediaStreamSource(micStream);
-  try{const url=URL.createObjectURL(new Blob([CORE+`
+  try{if(!workletReady){const url=URL.createObjectURL(new Blob([CORE+`
 class P extends AudioWorkletProcessor{constructor(){super();this.s=new Shifter(sampleRate);this.n=0;this.port.onmessage=e=>this.s.set(e.data)}
 process(i,o){const a=i[0]&&i[0][0],out=o[0];if(!a){for(const c of out)c.fill(0);return true}this.s.process(a,out[0],out[0].length);for(let c=1;c<out.length;c++)out[c].set(out[0]);
 if((this.n+=a.length)>=1024){this.n=0;this.port.postMessage(this.s.state())}return true}}
 registerProcessor("shifter",P);`],{type:"application/javascript"}));
-    await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,"shifter",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    await ctx.audioWorklet.addModule(url);workletReady=true}node=new AudioWorkletNode(ctx,"shifter",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
     node.port.onmessage=e=>{viz=e.data};node.port.postMessage(P)}
   catch(e){const s=new Shifter(ctx.sampleRate);s.set(P);const sp=ctx.createScriptProcessor(1024,1,1);
     sp.onaudioprocess=ev=>{s.process(ev.inputBuffer.getChannelData(0),ev.outputBuffer.getChannelData(0),1024);viz=s.state()};
     node={port:{postMessage:p=>s.set(p),close(){}},connect:t=>sp.connect(t),disconnect:()=>sp.disconnect(),_sp:sp};mic.connect(sp);}
   if(!node._sp)mic.connect(node);node.connect(gain);live=mic;liveViz=true;
-  $("liveBtn").textContent="■ Cortar micrófono";$("liveWarn").hidden=false;$("liveNote").hidden=true;
-  $("srcStat").textContent=`En vivo · ${ctx.sampleRate} Hz · salida del sistema ≈ ${Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)} ms`}
+  $("liveBtn").textContent="■ Cortar micrófono";$("liveNote").hidden=true;liveUi();
+  $("srcStat").textContent=`En vivo · ${ctx.sampleRate} Hz · salida del sistema ≈ ${Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)} ms · cancelador de eco ${micStream.getAudioTracks()[0].getSettings().echoCancellation?"activo":"apagado"}`}
 function stopLive(){if(live){live.disconnect();live=null}if(node){node.disconnect();node=null}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}
-  liveViz=false;$("liveBtn").textContent="Micrófono en vivo";$("liveWarn").hidden=true;if(!srcBuf)$("srcStat").textContent="Sin fuente"}
+  liveViz=false;$("liveBtn").textContent="Micrófono en vivo";liveUi();if(!srcBuf)$("srcStat").textContent="Sin fuente"}
+function liveUi(){$("liveWarn").hidden=!(live&&!$("aec").checked)}
 function noLive(msg){$("liveNote").textContent=msg;$("liveNote").hidden=false;$("liveBtn").disabled=true}
 
 /* ---------- archivo ---------- */
@@ -238,6 +243,7 @@ let rt=null;const slow=(id,f)=>$(id).addEventListener("input",e=>{f(+e.target.va
 slow("ratio",v=>P.ratio=v);slow("win",v=>P.winMs=v);slow("leak",v=>P.leakMs=v);
 $("vol").addEventListener("input",e=>{vol=+e.target.value;if(gain)gain.gain.value=vol;ui()});
 document.querySelectorAll(".presets button").forEach(b=>b.addEventListener("click",()=>{P.ratio=+b.dataset.r;$("ratio").value=P.ratio;changed()}));
+$("aec").addEventListener("change",async()=>{if(live){stopLive();await startLive()}else liveUi()});
 $("liveBtn").addEventListener("click",()=>{live?stopLive():startLive()});
 $("playBtn").addEventListener("click",()=>{if(!srcBuf)return;ensureCtx();if(playing)stopFile();else{stopLive();playFile(0)}});
 $("file").addEventListener("change",async e=>{const f=e.target.files[0];if(f)loadArrayBuffer(await f.arrayBuffer(),f.name||"grabación");e.target.value=""});
