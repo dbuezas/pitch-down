@@ -101,7 +101,7 @@ summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:32px}
   <p><b>Original:</b> sin procesar, para tener la referencia.</p>
   <p><b>Salto simple:</b> un cabezal lee a velocidad r; cuando se aleja una ventana, salta de golpe. Clic en cada salto.</p>
   <p><b>Deltas:</b> el buffer guarda x[n]−x[n−1]; el cabezal lee esas diferencias (×r) y las integra con fuga. El valor no salta, solo la pendiente.</p>
-  <p><b>Dos cabezales:</b> dos lectores separados media ventana, con ganancias sen² y cos². Cada uno salta cuando está mudo.</p>
+  <p><b>Dos cabezales:</b> dos lectores separados una ventana, sobre un buffer de dos ventanas, con ganancias sen² y cos². Cada uno salta cuando está mudo. Así hay un fundido por ventana, el mismo ritmo que los saltos de los otros métodos, a cambio del doble de retraso.</p>
   <p><b>WSOLA:</b> un cabezal; antes de saltar busca, por correlación, el punto donde la onda sigue igual (±7 ms, un período de la voz) y empalma con un fundido de 5 ms.</p>
   <p>Lo que procesás no sale de tu teléfono: todo corre en el navegador.</p>
 </details>
@@ -113,7 +113,7 @@ class Shifter{
     this.w=this.N;this.prev=0;this.y=0;this.p={method:0,ratio:0.5,winMs:40,leakMs:40};this.cfg();this.reset()}
   set(p){const old=this.p.method;Object.assign(this.p,p);this.cfg();if(p.method!==undefined&&p.method!==old)this.reset()}
   cfg(){const sr=this.sr,p=this.p;this.r=p.ratio;this.L=Math.round(.010*sr);this.S=Math.round(.007*sr);this.F=Math.round(.005*sr);
-    const minW=p.method===4?Math.max(20,p.winMs):p.winMs;this.W=minW*sr/1000;
+    const minW=p.method===4?Math.max(20,p.winMs):p.winMs;this.W=minW*(p.method===3?2:1)*sr/1000;
     this.minD=p.method===4?Math.ceil(this.L*1.5)+this.S+2:2;this.leak=Math.exp(-1/(p.leakMs*sr/1000));
     if(this.d!==undefined){if(this.d>this.minD+this.W||this.d<this.minD)this.d=this.minD+this.W/2}}
   reset(){this.d=this.minD+(this.r<1?0:this.W);this.ph=0;this.c=0;this.dOld=0;this.y=0}
@@ -150,7 +150,7 @@ class Shifter{
 const METHODS=[["Original","sin procesar","La señal tal cual, sin cambio de tono."],
   ["Salto simple","un cabezal","Un cabezal que salta de golpe: oí el clic periódico, unas (1−r)/ventana veces por segundo."],
   ["Deltas","tu método","El salto queda como un quiebre de pendiente. Probá la fuga: muy larga deja deriva, muy corta adelgaza la voz."],
-  ["Dos cabezales","crossfade sen²","Sin clics, pero oí el phaser y la rugosidad: dos copias desfasadas media ventana."],
+  ["Dos cabezales","crossfade sen²","Sin clics, pero oí el phaser y la rugosidad: dos copias desfasadas una ventana (buffer de 2× la ventana)."],
   ["WSOLA","salto alineado","Empalma donde la onda coincide: debería ser el más limpio en voz."]];
 const $=id=>document.getElementById(id);
 const P={method:4,ratio:0.5,winMs:40,leakMs:40};let vol=1;
@@ -165,8 +165,8 @@ function ui(){document.querySelectorAll("#meth button").forEach(b=>b.setAttribut
   const st=12*Math.log2(P.ratio);$("ratioOut").textContent=`×${P.ratio.toFixed(2)} · ${st>0?"+":""}${st.toFixed(1)} st`;
   $("winOut").textContent=`${P.winMs} ms`;$("leakOut").textContent=`${P.leakMs} ms`;$("volOut").textContent=`${Math.round(vol*100)} %`;
   $("leakKnob").style.opacity=P.method===2?1:.5;
-  const w=P.method===4?Math.max(20,P.winMs):P.winMs,lat=P.method===0?0:(P.method===4?24.5:0)+w/2;
-  $("latStat").textContent=P.method===0?"Sin retraso agregado.":`Retraso medio agregado ≈ ${lat.toFixed(0)} ms${P.method===4&&P.winMs<20?" (WSOLA usa ventana mínima de 20 ms)":""}`}
+  const w=P.method===4?Math.max(20,P.winMs):P.method===3?2*P.winMs:P.winMs,lat=P.method===0?0:(P.method===4?24.5:0)+w/2;
+  $("latStat").textContent=P.method===0?"Sin retraso agregado.":`Retraso medio agregado ≈ ${lat.toFixed(0)} ms${P.method===4&&P.winMs<20?" (WSOLA usa ventana mínima de 20 ms)":""}${P.method===3?" (buffer de 2× la ventana: un fundido por ventana, como los saltos de los otros)":""}`}
 function changed(){ui();if(node)node.port.postMessage(P);if(playing)restartFile()}
 
 /* ---------- vivo ---------- */
