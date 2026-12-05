@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bajar el tono</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: banco de pruebas, preciso y sobrio, para comparar oyendo.
+   IDEA: un pedal de efectos con su buffer circular a la vista.
+   PICTURE: la línea de retraso, con los cabezales de lectura moviéndose y saltando en vivo.
+   COLOUR and TYPE: tinta casi negra, naranja de señal, verde agua para el segundo cabezal; IBM Plex.
+   LAYOUT: una columna de teléfono: fuente, dibujo, método, perillas. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f8,#101316);--card:light-dark(#fff,#171b20);--ink:light-dark(#14181c,#e9edf1);
+  --ink2:light-dark(#4d5660,#a7b0ba);--hair:light-dark(#dde1e5,#2a3038);--acc:#e8590c;--acc2:#0f9d8a;--lane:light-dark(#eef0f2,#1e242b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:32px;line-height:1.05;margin:4px 0 6px;font-weight:700;text-wrap:balance}
+.lede{color:var(--ink2);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--hair);border-radius:14px;padding:14px;margin:12px 0}
+.lab{font-size:13px;color:var(--ink2);font-weight:600;margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.filebtn{appearance:none;border:1px solid var(--hair);background:var(--card);color:var(--ink);border-radius:10px;min-height:44px;padding:0 14px;
+  font-family:inherit;font-weight:600;font-size:15px;line-height:1;cursor:pointer}
+button:focus-visible,input:focus-visible+span,.filebtn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.filebtn{display:inline-flex;align-items:center;position:relative}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.meth{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.meth button{min-height:52px;line-height:1.15;padding:6px 8px}
+.meth small{display:block;font-weight:400;font-size:12px;opacity:.75;margin-top:2px}
+.fig{position:relative;height:150px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.knob{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:10px 0}
+.knob label{font-weight:600;font-size:15px}
+.knob output{font:500 14px "IBM Plex Mono",monospace;color:var(--acc);white-space:nowrap;text-align:right}
+.knob input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:32px}
+.knob .hint{grid-column:1/-1;font-size:13px;color:var(--ink2)}
+.presets button{min-height:36px;padding:0 10px;font-size:14px}
+.note{font-size:14px;color:var(--ink2);margin:8px 0 0}
+.warn{font-size:14px;color:var(--acc);font-weight:600}
+.stat{font:500 13px "IBM Plex Mono",monospace;color:var(--ink2)}
+[hidden]{display:none!important}
+details{font-size:15px;color:var(--ink2)}details p{margin:6px 0}
+summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:32px}
+</style>
+</head>
+<body>
+<main><span id="probe" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;color:var(--ink2);background:var(--lane)"></span>
+<h1>Bajar el tono</h1>
+<p class="lede">Cinco formas de leer un buffer circular más lento. Elegí la fuente, cambiá de método mientras suena y compará.</p>
+
+<section class="card" aria-labelledby="srcLab">
+  <p class="lab" id="srcLab">Fuente</p>
+  <div class="row" id="srcRow">
+    <button id="liveBtn" class="go">Micrófono en vivo</button>
+    <label class="filebtn">Grabar o elegir audio<input id="file" type="file" accept="audio/*" capture></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="playBtn" disabled>▶ Reproducir</button>
+    <span class="stat" id="srcStat">Sin fuente</span>
+  </div>
+  <p class="warn" id="liveWarn" hidden>En vivo, usá auriculares: con el parlante se acopla.</p>
+  <p class="note" id="liveNote" hidden></p>
+</section>
+
+<section class="card" aria-labelledby="vizLab">
+  <p class="lab" id="vizLab">Línea de retraso: cuánto atrás lee cada cabezal</p>
+  <div class="fig"><canvas id="viz" aria-label="Posición de los cabezales de lectura en el buffer"></canvas></div>
+  <p class="stat" id="latStat"></p>
+</section>
+
+<section class="card" aria-labelledby="mLab">
+  <p class="lab" id="mLab">Método</p>
+  <div class="meth" id="meth"></div>
+  <p class="note" id="mNote"></p>
+</section>
+
+<section class="card" aria-labelledby="kLab">
+  <p class="lab" id="kLab">Ajustes</p>
+  <div class="knob"><label for="ratio">Factor de tono</label><output id="ratioOut"></output>
+    <input id="ratio" type="range" min="0.5" max="1.5" step="0.01" value="0.5">
+    <div class="row presets"><button data-r="0.5">÷2</button><button data-r="0.667">quinta ↓</button><button data-r="0.75">cuarta ↓</button><button data-r="0.84">3 semitonos ↓</button><button data-r="1">×1</button></div>
+  </div>
+  <div class="knob"><label for="win">Ventana del buffer</label><output id="winOut"></output>
+    <input id="win" type="range" min="10" max="120" step="1" value="40">
+    <span class="hint">Distancia de cada salto. Más larga: menos saltos, más eco y más latencia.</span></div>
+  <div class="knob" id="leakKnob"><label for="leak">Fuga hacia 0 (deltas)</label><output id="leakOut"></output>
+    <input id="leak" type="range" min="1" max="300" step="1" value="40">
+    <span class="hint">Constante de tiempo del integrador con pérdida. Corta: mata la deriva pero recorta graves.</span></div>
+  <div class="knob"><label for="vol">Volumen</label><output id="volOut"></output>
+    <input id="vol" type="range" min="0" max="2" step="0.05" value="1"></div>
+</section>
+
+<details class="card"><summary>Qué hace cada método</summary>
+  <p><b>Original:</b> sin procesar, para tener la referencia.</p>
+  <p><b>Salto simple:</b> un cabezal lee a velocidad r; cuando se aleja una ventana, salta de golpe. Clic en cada salto.</p>
+  <p><b>Deltas:</b> el buffer guarda x[n]−x[n−1]; el cabezal lee esas diferencias (×r) y las integra con fuga. El valor no salta, solo la pendiente.</p>
+  <p><b>Dos cabezales:</b> dos lectores separados media ventana, con ganancias sen² y cos². Cada uno salta cuando está mudo.</p>
+  <p><b>WSOLA:</b> un cabezal; antes de saltar busca, por correlación, el punto donde la onda sigue igual (±7 ms, un período de la voz) y empalma con un fundido de 5 ms.</p>
+  <p>Lo que procesás no sale de tu teléfono: todo corre en el navegador.</p>
+</details>
+</main>
+
+<script id="core">
+class Shifter{
+  constructor(sr){this.sr=sr;this.N=1<<16;this.m=this.N-1;this.x=new Float32Array(this.N);this.dx=new Float32Array(this.N);
+    this.w=this.N;this.prev=0;this.y=0;this.p={method:0,ratio:0.5,winMs:40,leakMs:40};this.cfg();this.reset()}
+  set(p){const old=this.p.method;Object.assign(this.p,p);this.cfg();if(p.method!==undefined&&p.method!==old)this.reset()}
+  cfg(){const sr=this.sr,p=this.p;this.r=p.ratio;this.L=Math.round(.010*sr);this.S=Math.round(.007*sr);this.F=Math.round(.005*sr);
+    const minW=p.method===4?Math.max(20,p.winMs):p.winMs;this.W=minW*sr/1000;
+    this.minD=p.method===4?Math.ceil(this.L*1.5)+this.S+2:2;this.leak=Math.exp(-1/(p.leakMs*sr/1000));
+    if(this.d!==undefined){if(this.d>this.minD+this.W||this.d<this.minD)this.d=this.minD+this.W/2}}
+  reset(){this.d=this.minD+(this.r<1?0:this.W);this.ph=0;this.c=0;this.dOld=0;this.y=0}
+  rd(b,pos){const i=Math.floor(pos),f=pos-i;return b[i&this.m]*(1-f)+b[(i+1)&this.m]*f}
+  search(target){const x=this.x,m=this.m,w=this.w,r=this.r,L=this.L,a=[];
+    for(let j=0;j<L;j+=2)a.push(x[Math.round(w-this.d+j*r)&m]);
+    let best=target,bv=-Infinity;const lo=Math.max(L*r+2,target-this.S);
+    for(let c=lo;c<=target+this.S;c+=2){let s=0,e=1e-9,k=0;
+      for(let j=0;j<L;j+=2,k++){const v=x[Math.round(w-c+j*r)&m];s+=a[k]*v;e+=v*v}
+      const sc=s/Math.sqrt(e);if(sc>bv){bv=sc;best=c}}
+    return best}
+  process(inp,out,n){const x=this.x,dx=this.dx,m=this.m,r=this.r,step=1-r,W=this.W,minD=this.minD,meth=this.p.method;
+    for(let k=0;k<n;k++){const v=inp[k];const w=this.w;x[w&m]=v;dx[w&m]=v-this.prev;this.prev=v;let y=0;
+      if(meth===0)y=v;
+      else if(meth===1||meth===2){
+        if(meth===1)y=this.rd(x,w-this.d);else{this.y=this.y*this.leak+this.rd(dx,w-this.d)*r;y=this.y}
+        this.d+=step;if(this.d>minD+W)this.d-=W;else if(this.d<minD)this.d+=W}
+      else if(meth===3){const p=this.ph,d1=minD+p*W,d2=minD+((p+.5)%1)*W,s=Math.sin(Math.PI*p),g=s*s;
+        y=g*this.rd(x,w-d1)+(1-g)*this.rd(x,w-d2);this.ph=p+step/W;this.ph-=Math.floor(this.ph)}
+      else{y=this.rd(x,w-this.d);
+        if(this.c>0){const t=1-this.c/this.F,s=Math.sin(Math.PI*t/2),g=s*s;y=g*y+(1-g)*this.rd(x,w-this.dOld);this.dOld+=step;this.c--}
+        this.d+=step;
+        if(this.c===0&&(this.d>minD+W||this.d<minD)){const tg=this.d>minD+W?this.d-W:this.d+W;this.dOld=this.d;this.d=this.search(tg);this.c=this.F}}
+      out[k]=y;this.w=w+1}}
+  state(){const sr=this.sr,ms=d=>d*1000/sr,meth=this.p.method,minD=this.minD,W=this.W,h=[];
+    if(meth===1||meth===2)h.push([ms(this.d),1]);
+    else if(meth===3){const s=Math.sin(Math.PI*this.ph);h.push([ms(minD+this.ph*W),s*s],[ms(minD+((this.ph+.5)%1)*W),1-s*s])}
+    else if(meth===4){const g=this.c>0?Math.sin(Math.PI*(1-this.c/this.F)/2)**2:1;h.push([ms(this.d),g]);if(this.c>0)h.push([ms(this.dOld),1-g])}
+    return{h,lo:ms(minD),hi:ms(minD+W)}}
+}
+</script>
+<script>
+{
+const METHODS=[["Original","sin procesar","La señal tal cual, sin cambio de tono."],
+  ["Salto simple","un cabezal","Un cabezal que salta de golpe: oí el clic periódico, unas (1−r)/ventana veces por segundo."],
+  ["Deltas","tu método","El salto queda como un quiebre de pendiente. Probá la fuga: muy larga deja deriva, muy corta adelgaza la voz."],
+  ["Dos cabezales","crossfade sen²","Sin clics, pero oí el phaser y la rugosidad: dos copias desfasadas media ventana."],
+  ["WSOLA","salto alineado","Empalma donde la onda coincide: debería ser el más limpio en voz."]];
+const $=id=>document.getElementById(id);
+const P={method:4,ratio:0.5,winMs:40,leakMs:40};let vol=1;
+let ctx=null,gain=null,live=null,node=null,micStream=null,src=null,srcBuf=null,playing=null,cache=new Map(),viz={h:[],lo:0,hi:40},liveViz=false;
+const CORE=$("core").textContent;
+$("meth").innerHTML=METHODS.map((m,i)=>`<button data-m="${i}" aria-pressed="${i===P.method}">${m[0]}<small>${m[1]}</small></button>`).join("");
+
+function ensureCtx(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC({latencyHint:"interactive"});gain=ctx.createGain();gain.gain.value=vol;gain.connect(ctx.destination)}
+  if(ctx.state==="suspended")ctx.resume();return ctx}
+function ui(){document.querySelectorAll("#meth button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.m===P.method));
+  $("mNote").textContent=METHODS[P.method][2];
+  const st=12*Math.log2(P.ratio);$("ratioOut").textContent=`×${P.ratio.toFixed(2)} · ${st>0?"+":""}${st.toFixed(1)} st`;
+  $("winOut").textContent=`${P.winMs} ms`;$("leakOut").textContent=`${P.leakMs} ms`;$("volOut").textContent=`${Math.round(vol*100)} %`;
+  $("leakKnob").style.opacity=P.method===2?1:.5;
+  const w=P.method===4?Math.max(20,P.winMs):P.winMs,lat=P.method===0?0:(P.method===4?24.5:0)+w/2;
+  $("latStat").textContent=P.method===0?"Sin retraso agregado.":`Retraso medio agregado ≈ ${lat.toFixed(0)} ms${P.method===4&&P.winMs<20?" (WSOLA usa ventana mínima de 20 ms)":""}`}
+function changed(){ui();if(node)node.port.postMessage(P);if(playing)restartFile()}
+
+/* ---------- vivo ---------- */
+async function startLive(){
+  ensureCtx();stopFile();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){noLive("Este navegador no da acceso al micrófono acá.");return}
+  try{micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(e){noLive(`No se pudo abrir el micrófono (${e.name}: ${e.message}). `+(framed?"Esta página está dentro del visor de claude.ai, que no da micrófono: abrí el archivo HTML servido por HTTPS.":location.protocol==="http:"?"El navegador exige HTTPS para el micrófono.":"Revisá el permiso de micrófono del sitio en el navegador."));return}
+  const mic=ctx.createMediaStreamSource(micStream);
+  try{const url=URL.createObjectURL(new Blob([CORE+`
+class P extends AudioWorkletProcessor{constructor(){super();this.s=new Shifter(sampleRate);this.n=0;this.port.onmessage=e=>this.s.set(e.data)}
+process(i,o){const a=i[0]&&i[0][0],out=o[0];if(!a){for(const c of out)c.fill(0);return true}this.s.process(a,out[0],out[0].length);for(let c=1;c<out.length;c++)out[c].set(out[0]);
+if((this.n+=a.length)>=1024){this.n=0;this.port.postMessage(this.s.state())}return true}}
+registerProcessor("shifter",P);`],{type:"application/javascript"}));
+    await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,"shifter",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    node.port.onmessage=e=>{viz=e.data};node.port.postMessage(P)}
+  catch(e){const s=new Shifter(ctx.sampleRate);s.set(P);const sp=ctx.createScriptProcessor(1024,1,1);
+    sp.onaudioprocess=ev=>{s.process(ev.inputBuffer.getChannelData(0),ev.outputBuffer.getChannelData(0),1024);viz=s.state()};
+    node={port:{postMessage:p=>s.set(p),close(){}},connect:t=>sp.connect(t),disconnect:()=>sp.disconnect(),_sp:sp};mic.connect(sp);}
+  if(!node._sp)mic.connect(node);node.connect(gain);live=mic;liveViz=true;
+  $("liveBtn").textContent="■ Cortar micrófono";$("liveWarn").hidden=false;$("liveNote").hidden=true;
+  $("srcStat").textContent=`En vivo · ${ctx.sampleRate} Hz · salida del sistema ≈ ${Math.round(((ctx.outputLatency||0)+(ctx.baseLatency||0))*1000)} ms`}
+function stopLive(){if(live){live.disconnect();live=null}if(node){node.disconnect();node=null}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}
+  liveViz=false;$("liveBtn").textContent="Micrófono en vivo";$("liveWarn").hidden=true;if(!srcBuf)$("srcStat").textContent="Sin fuente"}
+function noLive(msg){$("liveNote").textContent=msg;$("liveNote").hidden=false;$("liveBtn").disabled=true}
+
+/* ---------- archivo ---------- */
+async function loadArrayBuffer(ab,name){ensureCtx();stopLive();stopFile();
+  try{const b=await ctx.decodeAudioData(ab);const n=b.length,mono=new Float32Array(n);
+    for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)mono[i]+=d[i]/b.numberOfChannels}
+    srcBuf={data:mono,sr:b.sampleRate,name};cache.clear();$("playBtn").disabled=false;
+    $("srcStat").textContent=`${name} · ${(n/b.sampleRate).toFixed(1)} s`;playFile(0)}
+  catch(e){$("srcStat").textContent="No pude leer ese audio. Probá con otro formato (mp3, m4a, wav)."}}
+function render(){const key=JSON.stringify(P);if(cache.has(key))return cache.get(key);
+  const{data,sr}=srcBuf,s=new Shifter(sr);s.set(P);const out=new Float32Array(data.length),trace=[],B=512;
+  for(let i=0;i<data.length;i+=B){const n=Math.min(B,data.length-i);s.process(data.subarray(i,i+n),out.subarray(i,i+n),n);trace.push(s.state())}
+  let pk=0;for(const v of out)pk=Math.max(pk,Math.abs(v));if(pk>1)for(let i=0;i<out.length;i++)out[i]/=pk;
+  const ab=ctx.createBuffer(1,out.length,sr);ab.copyToChannel(out,0);const r={ab,trace,B};
+  if(cache.size>12)cache.clear();cache.set(key,r);return r}
+function playFile(offset){const r=render();src=ctx.createBufferSource();src.buffer=r.ab;src.loop=true;src.connect(gain);
+  src.start(0,offset%r.ab.duration);playing={t0:ctx.currentTime-offset%r.ab.duration,r};$("playBtn").textContent="■ Parar"}
+function stopFile(){if(src){try{src.stop()}catch(e){}src.disconnect();src=null}playing=null;$("playBtn").textContent="▶ Reproducir"}
+function restartFile(){const off=ctx.currentTime-playing.t0;stopFile();playFile(off)}
+
+/* ---------- dibujo ---------- */
+const cv=$("viz"),g2=cv.getContext("2d");
+function draw(){const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1;if(cv.width!==W*dpr){cv.width=W*dpr;cv.height=H*dpr}
+  g2.setTransform(dpr,0,0,dpr,0,0);g2.clearRect(0,0,W,H);
+  if(playing){const r=playing.r,t=(ctx.currentTime-playing.t0)%r.ab.duration,i=Math.min(r.trace.length-1,Math.floor(t*r.ab.sampleRate/r.B));viz=r.trace[i]||viz}
+  else if(!liveViz)viz={h:[],lo:viz.lo,hi:viz.hi};
+  const pc=getComputedStyle($("probe")),ink=pc.color,lane=pc.backgroundColor;
+  const maxMs=Math.max(60,(viz.hi||40)*1.15),x0=14,x1=W-14,X=ms=>x0+(x1-x0)*ms/maxMs,yL=H*0.5;
+  g2.fillStyle=lane;g2.fillRect(x0,yL-22,x1-x0,44);
+  if(viz.h.length){g2.fillStyle="rgba(232,89,12,.12)";g2.fillRect(X(viz.lo),yL-22,X(viz.hi)-X(viz.lo),44)}
+  g2.fillStyle="#e8590c";g2.fillRect(x0-2,yL-30,4,60);
+  g2.font="500 12px 'IBM Plex Mono',monospace";g2.fillStyle=ink;g2.textAlign="left";g2.fillText("escritura (ahora)",x0,yL-36);
+  g2.textAlign="right";g2.fillText(`${Math.round(maxMs)} ms atrás`,x1,yL+42);g2.textAlign="left";g2.fillText("0",x0,yL+42);
+  const cols=["#e8590c","#0f9d8a"];
+  viz.h.forEach(([ms,gv],k)=>{const x=X(ms);g2.globalAlpha=0.25+0.75*gv;g2.fillStyle=cols[k%2];g2.beginPath();g2.arc(x,yL,6+10*gv,0,7);g2.fill();
+    g2.globalAlpha=1;g2.fillRect(x-1,yL+22,2,6)});
+  if(!viz.h.length){g2.textAlign="center";g2.fillStyle=ink;g2.fillText(P.method===0&&(playing||liveViz)?"sin cabezales: pasa directo":"reproducí algo para ver los cabezales",(x0+x1)/2,yL+4)}
+  requestAnimationFrame(draw)}
+requestAnimationFrame(draw);
+
+/* ---------- eventos ---------- */
+$("meth").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;P.method=+b.dataset.m;changed()});
+const sl=(id,f)=>$(id).addEventListener("input",e=>{f(+e.target.value);changed()});
+let rt=null;const slow=(id,f)=>$(id).addEventListener("input",e=>{f(+e.target.value);ui();if(node)node.port.postMessage(P);clearTimeout(rt);rt=setTimeout(()=>{if(playing)restartFile()},180)});
+slow("ratio",v=>P.ratio=v);slow("win",v=>P.winMs=v);slow("leak",v=>P.leakMs=v);
+$("vol").addEventListener("input",e=>{vol=+e.target.value;if(gain)gain.gain.value=vol;ui()});
+document.querySelectorAll(".presets button").forEach(b=>b.addEventListener("click",()=>{P.ratio=+b.dataset.r;$("ratio").value=P.ratio;changed()}));
+$("liveBtn").addEventListener("click",()=>{live?stopLive():startLive()});
+$("playBtn").addEventListener("click",()=>{if(!srcBuf)return;ensureCtx();if(playing)stopFile();else{stopLive();playFile(0)}});
+$("file").addEventListener("change",async e=>{const f=e.target.files[0];if(f)loadArrayBuffer(await f.arrayBuffer(),f.name||"grabación");e.target.value=""});
+const framed=(()=>{try{return window.self!==window.top}catch(e){return true}})();
+if(framed){$("liveNote").textContent="Dentro del visor de claude.ai el micrófono está bloqueado. Para usarlo en vivo, abrí el HTML servido por HTTPS (por ejemplo, GitHub Pages). Acá podés grabar y comparar.";$("liveNote").hidden=false}
+ui();
+}
+</script>
+</body>
+</html>
